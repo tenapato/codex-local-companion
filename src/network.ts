@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { Failure } from './errors.js';
 
-export interface NetworkConfig { bind: '127.0.0.1' | '0.0.0.0'; publicOrigin?: string }
+export interface NetworkConfig { bind: '127.0.0.1' | '0.0.0.0'; publicOrigin?: string; draftMcp?: boolean }
 
 // Remote exposure is explicit. An ordinary local start retains the loopback boundary.
 export function networkConfig(env: Record<string, string | undefined> = process.env): NetworkConfig {
@@ -17,5 +17,9 @@ export function networkConfig(env: Record<string, string | undefined> = process.
     } catch { throw new Failure('invalid_public_origin'); }
   }
   if (bind === '0.0.0.0' && !publicOrigin) throw new Failure('public_origin_required');
+  if (env.CLC_DRAFT_MCP === '1') {
+    if (!publicOrigin) throw new Failure('public_origin_required');
+    return { bind, publicOrigin, draftMcp: true };
+  }
   return { bind, publicOrigin };
 }

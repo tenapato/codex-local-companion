@@ -3,6 +3,7 @@ export interface CompanionSession {
   name: string;
   origin: string;
   accountAdmin: boolean;
+  returnsOnly?: boolean;
   expiresAt: number;
 }
 
@@ -140,9 +141,57 @@ export class CompanionClient {
     } } catch (error) { await this.cancel(job.id).catch(() => {}); throw error; }
   }
 
+  // Only call after the owner reviews the exact changes and selects a provider.
+  async shareRelease(provider: ChatProvider, changes: string): Promise<ReleaseTicket> {
+    if (!this.token || !this.baseUrl.startsWith('https:')) throw new CompanionError('remote_pairing_required');
+    if ((provider !== 'claude' && provider !== 'gemini') || !changes.trim() || changes.length > 12000)
+      throw new CompanionError('invalid_input');
+    const ticket = await this.request<ReleaseTicket>('/v1/releases', 'POST', { provider, changes });
+    if (!/^[a-f0-9-]{36}$/.test(ticket?.id) || !Number.isFinite(ticket?.expiresAt))
+      throw new CompanionError('invalid_return');
+    return ticket;
+  }
+
+  // Only the browser creates/reads a return. The prompt never goes to this API.
+  async createDraftReturn(): Promise<DraftReturn> {
+    if (!this.token || !this.baseUrl.startsWith('https:')) throw new CompanionError('remote_pairing_required');
+    const ticket = await this.request<DraftReturn>('/v1/returns', 'POST', {});
+    if (!/^[a-f0-9-]{36}$/.test(ticket?.id) || !/^[A-Za-z0-9_-]{32}$/.test(ticket?.code) ||
+        !Number.isFinite(ticket?.expiresAt)) throw new CompanionError('invalid_return');
+    return ticket;
+  }
+
+  async readDraftReturn(id: string): Promise<string | null> {
+    const result = await this.request<{draft: string | null}>(`/v1/returns/${encodeURIComponent(id)}`, 'POST', {});
+    if (result?.draft === null) return null;
+    if (typeof result?.draft !== 'string' || !result.draft.trim() || result.draft.length > 16000)
+      throw new CompanionError('invalid_return');
+    return result.draft;
+  }
+
+  async cancelDraftReturn(id: string): Promise<void> {
+    await this.request(`/v1/returns/${encodeURIComponent(id)}`, 'DELETE');
+  }
+
   async disconnect(): Promise<void> {
     if (!this.token) return;
     try { await this.request('/v1/session', 'DELETE'); }
     finally { this.token = null; }
   }
+}
+
+export type ChatProvider = 'claude' | 'gemini';
+export interface ReleaseTicket { id: string; expiresAt: number }
+export interface DraftReturn extends ReleaseTicket { code: string }
+
+// Pure preparation only. The user opens the official site, pastes and sends.
+// No prompt, code, session token or tracking parameter belongs in a URL.
+export function prepareChat(provider: ChatProvider, prompt: string, ticket?: DraftReturn) {
+  if (provider !== 'claude' && provider !== 'gemini') throw new TypeError('Unknown chat provider.');
+  const url = provider === 'claude' ? 'https://claude.ai/new' : 'https://gemini.google.com/app';
+  const name = provider === 'claude' ? 'Claude' : 'Gemini';
+  const instruction = ticket
+    ? '\n\nShow me the draft. If the return_draft connector is available, ask me to confirm before returning this draft with code ' + ticket.code + '. Use no other tools. Otherwise just show the text.'
+    : '';
+  return { name, url, prompt: prompt.trim() + instruction };
 }

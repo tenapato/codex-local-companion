@@ -20,6 +20,7 @@ if [[ "$action" == remote ]] || { [[ "$(uname -s)" == Darwin ]] && [[ "$action" 
     echo 'Starting the companion on Daemon Server and forwarding http://127.0.0.1:43127/demo'
     exec ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:43127:127.0.0.1:43127 "$remote_host" "$remote_command"
   fi
+  if [[ "${CLC_DRAFT_MCP:-}" == 1 ]]; then remote_command="export CLC_DRAFT_MCP=1; $remote_command"; fi
   exec ssh "$remote_host" "$remote_command"
 fi
 
@@ -32,7 +33,7 @@ fi
 if [[ "$action" == test ]]; then npm ci --ignore-scripts; exec npm test; fi
 if [[ "$action" == dev ]]; then npm ci --ignore-scripts; npm run build; exec npm start; fi
 if [[ "$action" == help || "$action" == --help || "$action" == -h ]]; then
-  echo 'Usage: ./run.sh [start|stop|status|login|logout|pair ORIGIN NAME [--account-admin]|pairings|revoke ID|smoke|test|dev|remote [COMMAND]|dokploy [COMMAND]]'
+  echo 'Usage: ./run.sh [start|stop|status|login|logout|pair ORIGIN NAME [--account-admin | --returns-only]|link|unlink|pairings|revoke ID|smoke|test|dev|remote [COMMAND]|dokploy [COMMAND]]'
   exit 0
 fi
 command -v docker >/dev/null || { echo 'Docker Engine and the Compose plugin are required on Linux.' >&2; exit 1; }
@@ -58,7 +59,7 @@ case "$action" in
     fi
     "${compose[@]}" build; exec "${compose[@]}" up ;;
   stop) exec "${compose[@]}" down ;;
-  status|login|logout|pair|pairings|revoke) exec "${compose[@]}" exec -T companion node dist/src/cli.js "$action" "$@" ;;
+  status|login|logout|pair|link|unlink|pairings|revoke) exec "${compose[@]}" exec -T companion node dist/src/cli.js "$action" "$@" ;;
   smoke) "${compose[@]}" run --rm --no-deps --entrypoint node companion dist/scripts/smoke.js
          exec "${compose[@]}" run --rm --no-deps --entrypoint node companion dist/scripts/tool-probe.js ;;
   *) echo "Unknown command: $action" >&2; exit 1 ;;

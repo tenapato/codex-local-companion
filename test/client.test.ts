@@ -51,3 +51,23 @@ test('remote client requires explicit HTTPS transport and keeps authentication i
     assert.equal((calls[1].headers as Record<string,string>).Authorization,'Bearer remote-token');
   }finally{globalThis.fetch=original;}
 });
+
+test('sharing sends reviewed changes to the paired companion only',async(t)=>{
+ const base='https://companion.example.com';
+ const client=new CompanionClient(base,{transport:'remote-https'});
+ const urls:string[]=[];
+ const mock=t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
+   urls.push(url);
+   if(url===base+'/v1/pair')return Response.json({token:'pairing',session:{returnsOnly:true}});
+   assert.deepEqual(JSON.parse(String(init.body)),{provider:'gemini',changes:'Faster search'});
+   assert.equal(init.redirect,'error');
+   assert.equal(init.credentials,'omit');
+   return Response.json({id:'a'.repeat(36),expiresAt:Date.now()+600000});
+ });
+ await assert.rejects(client.shareRelease('gemini','test'),/remote_pairing_required/);
+ await client.pair('synthetic');
+ await assert.rejects(client.shareRelease('gemini',' '),/invalid_input/);
+ await client.shareRelease('gemini','Faster search');
+ assert.deepEqual(urls,[base+'/v1/pair',base+'/v1/releases']);
+ mock.mock.restore();
+});
