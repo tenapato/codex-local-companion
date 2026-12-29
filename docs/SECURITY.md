@@ -41,3 +41,15 @@ A normal paired browser session can read status, models, limits, and submit/canc
 ## Before using outside a personal machine
 
 This project has not been declared production-ready or independently security-audited. Keep the host and Docker daemon under the owner's control, use exact trusted origins, revoke unused sessions, and review the current validation record in [VALIDATION.md](VALIDATION.md) before relying on it. Do not treat successful mocked tests or protocol smoke checks as evidence of browser, Docker, or live inference compatibility.
+
+## Optional chat connectors
+
+Use a dedicated personal HTTPS host with one owner. The OAuth connector at `/releases/mcp` exposes only explicitly shared release changes to the linked provider. The provider can fetch them from any chat using that link until return, cancellation or expiry. Keep other connectors disabled when handling untrusted commit titles. Verify every suggested change. Disable caching and redact query strings, request bodies and authentication headers at the TLS terminator.
+
+The companion issues its own OAuth credentials. It has no access to Claude or Google session credentials. Protect per-client secrets and the local owner socket. Each owner code lasts five minutes with five attempts. Authorization uses exact callbacks, S256 PKCE and a 90-second code. Access lasts one hour with rotating refresh tokens valid for 30 days after issuance. Links live in memory and are replaced on new consent. Unlinking removes the grant and pending changes. Cancellation cannot erase information a provider already received.
+
+### Write-only fallback
+
+[Chat returns](CHAT.md) add a separate, opt-in public MCP endpoint at the configured HTTPS host. Discovery is public. A write requires a one-time random return code with up to ten minutes of validity. Prompts stay in the user's browser until the user shares them. The provider receives the return code in the pasted prompt and may retain it and the reply under its own policies. The reply passes through the configured TLS terminator and is stored in companion memory until expiry, cancellation, revocation or restart. Keep request bodies out of proxy logs. A code authorizes a suggestion from whoever presents it first, with no provider identity check. Treat the returned draft as untrusted text. No automated submission or publication should follow.
+
+Use a dedicated `--returns-only` pairing for chat integrations. These sessions cannot use Codex, its account controls or its job queue. Session revocation removes pending returns. Normal browser pairings also support returns when the feature is enabled. Never paste a pairing code or session token into a chat.

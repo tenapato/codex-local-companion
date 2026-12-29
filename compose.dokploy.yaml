@@ -23,6 +23,10 @@ services:
     environment:
       CLC_STATE: /state
       CLC_BIND: 0.0.0.0
+      CLC_CLAUDE_CLIENT_SECRET: ${CLC_CLAUDE_CLIENT_SECRET:-}
+      CLC_GEMINI_CLIENT_SECRET: ${CLC_GEMINI_CLIENT_SECRET:-}
+      CLC_GEMINI_REDIRECT_URI: ${CLC_GEMINI_REDIRECT_URI:-}
+      CLC_DRAFT_MCP: ${CLC_DRAFT_MCP:-0}
       CLC_PUBLIC_ORIGIN: ${CLC_PUBLIC_ORIGIN:?Set CLC_PUBLIC_ORIGIN to the exact public HTTPS origin}
     healthcheck:
       test: [CMD, node, dist/src/cli.js, status]

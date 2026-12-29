@@ -10,15 +10,40 @@
 <body>
   <main class="shell">
     <header class="topbar"><a class="brand" href="#" aria-label="Local Companion home"><span class="brand-mark">C</span><span>Local Companion</span></a><span class="local-label"><i></i> LOCAL ONLY</span></header>
-    <section class="intro"><p class="eyebrow">YOUR MACHINE · YOUR SESSION</p><h1>Draft with your<br>Codex account.</h1><p class="lede">Pair this browser with your private companion, then sign in to Codex and generate a structured draft.</p></section>
-    <section class="panel" aria-labelledby="connection-heading">
+    <section class="intro"><p class="eyebrow">YOUR MACHINE · YOUR SESSION</p><h1>Draft with your<br>own AI account.</h1><p class="lede">Generate with your paired Codex account or take a prompt to your own Claude or Gemini chat.</p></section>
+    <section class="panel" aria-labelledby="modeLabel">
+      <label class="field"><span id="modeLabel">Draft with</span>
+        <select id="mode"><option value="codex">Codex</option><option value="claude">Claude in chat</option><option value="gemini">Gemini in chat</option></select>
+      </label>
+      <div id="chat" hidden>
+        <label class="field prompt-field"><span>What should the chat draft?</span><textarea id="chatPrompt" rows="4" maxlength="16000" placeholder="Describe what you need. Include only details you can share."></textarea></label>
+        <p class="microcopy">Sign in only on the provider’s site. You can always copy the prompt and send it yourself without pairing.</p>
+        <div id="connector" hidden>
+          <div id="shareOptions">
+            <p class="microcopy">For release notes, connect <code id="releaseUrl"></code> using OAuth in your chat settings. Pair this browser below with <code>--returns-only</code>. Sharing makes the text above available to your linked chat for up to ten minutes.</p>
+            <button class="button primary" id="shareRelease" disabled>Share release changes</button>
+          </div>
+          <details id="legacyOptions"><summary>Use a one-time return code instead</summary>
+          <p class="microcopy">Optional write-only return via MCP. Pair below using <code>--returns-only</code> and add <code id="mcpUrl"></code> as a custom connector if your account supports it. Enable draft returns on your server first. Anyone with a return code can send one suggestion for up to ten minutes.</p>
+          <button class="button subtle" id="createReturn" disabled>Prepare one-time return</button>
+          </details>
+          <button class="button subtle" id="cancelReturn" hidden>Cancel return</button>
+        </div>
+        <div class="action-row"><button class="button primary" id="copyChat">Copy prompt</button><a class="button subtle" id="openChat" target="_blank" rel="noopener noreferrer"></a></div>
+        <p id="chatMessage" class="message" role="status" hidden></p>
+        <textarea id="manualCopy" readonly hidden aria-label="Copy this prompt"></textarea>
+        <label class="field prompt-field"><span>Review the returned draft or paste a reply</span><textarea id="chatReply" maxlength="16000" rows="5"></textarea></label>
+        <button class="button subtle" id="copyReply">Copy draft</button>
+      </div>
+    </section>
+    <section id="connection" class="panel" aria-labelledby="connection-heading">
       <div class="panel-heading"><div><p class="eyebrow">01 / CONNECTION</p><h2 id="connection-heading">Connect your companion</h2></div><span id="connectionState" class="badge offline">Not connected</span></div>
       <div id="pairingView" class="pairing-row"><label class="field grow"><span>One-time pairing code</span><input id="pairCode" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the code from your CLI"></label><button id="pairButton" class="button primary">Pair browser <span aria-hidden="true">↗</span></button></div>
       <div id="connectedView" class="connected-row" hidden><div><strong id="sessionName">Connected</strong><p id="sessionMeta" class="muted"></p></div><button id="disconnectButton" class="button subtle">Disconnect</button></div>
       <p id="connectionNote" class="microcopy">Pairing authorizes this browser to reach your local companion. It is separate from signing in to Codex.</p>
       <p id="connectionError" class="message error" role="alert" hidden></p>
     </section>
-    <section class="panel" aria-labelledby="account-heading">
+    <section id="account" class="panel" aria-labelledby="account-heading">
       <div class="panel-heading"><div><p class="eyebrow">02 / ACCOUNT</p><h2 id="account-heading">Codex sign-in</h2></div><span id="accountState" class="badge">Unknown</span></div>
       <div class="account-row"><p id="accountSummary" class="muted">Pair first to check the companion's Codex session.</p><button id="refreshButton" class="button subtle" disabled>Refresh status</button><button id="loginButton" class="button subtle" disabled>Sign in to Codex</button><button id="logoutButton" class="button subtle" disabled>Sign out</button></div>
       <div id="loginDetails" class="login-details" hidden><p>Open the link and enter this one-time code:</p><a id="verificationLink" target="_blank" rel="noopener noreferrer"></a><code id="userCode"></code></div>

@@ -1,4 +1,4 @@
-import { CompanionClient } from '/client/index.js';
+import { CompanionClient, prepareChat } from '/client/index.js';
 
 const $ = (id) => document.getElementById(id);
 const remote = location.protocol === 'https:';
@@ -17,6 +17,9 @@ let accountStatus = null;
 function showError(message) { $('connectionError').textContent = message; $('connectionError').hidden = false; }
 function clearError() { $('connectionError').textContent = ''; $('connectionError').hidden = true; }
 function setConnected(value) {
+  $('createReturn').disabled = !value;
+  $('shareRelease').disabled = !value || !session?.returnsOnly;
+  if (!value) stopReturn();
   $('pairingView').hidden = value; $('connectedView').hidden = !value;
   $('connectionState').textContent = value ? 'Connected' : 'Not connected';
   $('connectionState').className = `badge ${value ? 'online' : 'offline'}`;
@@ -72,7 +75,9 @@ $('pairButton').addEventListener('click', async () => {
     $('pairCode').value = '';
     session = paired.session; $('sessionName').textContent = session.name;
     $('sessionMeta').textContent = `${session.origin} · Expires ${new Date(session.expiresAt).toLocaleString()}`;
-    setConnected(true); await Promise.all([refreshStatus(), loadModels()]);
+    setConnected(true);
+    if (session.returnsOnly && $('mode').value === 'codex') $('mode').value = 'claude';
+    selectMode();
   } catch (error) { showError(`Could not pair: ${error.code || 'connection_error'}`); }
   finally { $('pairButton').disabled = false; }
 });
@@ -86,11 +91,12 @@ $('logoutButton').addEventListener('click', async () => {
 $('disconnectButton').addEventListener('click', async () => {
   clearError(); $('disconnectButton').disabled = true;
   activeController?.abort();
+  stopReturn();
   try { await client.disconnect(); }
   catch (error) { showError(`Disconnect failed: ${error.code || 'connection_error'}`); }
   finally {
     $('pairCode').value = ''; $('userCode').textContent = ''; $('loginDetails').hidden = true;
-    session = null; accountStatus = null; availableModels = []; setConnected(false); $('disconnectButton').disabled = false;
+    session = null; accountStatus = null; availableModels = []; setConnected(false); selectMode(); $('disconnectButton').disabled = false;
   }
 });
 
@@ -128,3 +134,114 @@ $('generateButton').addEventListener('click', async () => {
   } finally { activeController = null; $('cancelButton').hidden = true; $('generateButton').disabled = !session || !accountStatus?.authenticated || !accountStatus?.inferenceEnabled; }
 });
 $('cancelButton').addEventListener('click', () => activeController?.abort());
+
+let ticket = null;
+let waiting = false;
+let timer;
+let requestId = 0;
+function chatStatus(text) {
+  $('chatMessage').textContent = text;
+  $('chatMessage').hidden = !text;
+}
+function stopReturn() {
+  requestId++;
+  clearTimeout(timer);
+  if (ticket) void client.cancelDraftReturn(ticket.id).catch(() => {});
+  ticket = null;
+  waiting = false;
+  $('cancelReturn').hidden = true;
+  $('legacyOptions').hidden = false;
+  $('shareOptions').hidden = false;
+  $('copyChat').hidden = false;
+  $('chatPrompt').readOnly = false;
+  $('manualCopy').value = '';
+  $('manualCopy').hidden = true;
+}
+function selectMode() {
+  stopReturn();
+  const mode = $('mode').value;
+  const chat = mode !== 'codex';
+  $('chat').hidden = !chat;
+  $('account').hidden = chat || !!session?.returnsOnly;
+  if (chat && session?.returnsOnly) clearError();
+  if (!chat && session) {
+    if (session.returnsOnly) showError('Disconnect this return-only pairing before using Codex.');
+    else Promise.all([refreshStatus(), loadModels()]).catch(() => showError('Could not load Codex status.'));
+  }
+  $('connection').hidden = chat && !remote;
+  document.querySelector('.generation').hidden = chat || !!session?.returnsOnly;
+  $('connector').hidden = !remote;
+  $('releaseUrl').textContent = location.origin + '/releases/mcp';
+  $('mcpUrl').textContent = location.origin + '/mcp';
+  if (chat) {
+    const app = prepareChat(mode, '');
+    $('openChat').href = app.url;
+    $('openChat').textContent = 'Open ' + app.name + ' ↗';
+  }
+  chatStatus('');
+}
+$('mode').addEventListener('change', selectMode);
+selectMode();
+
+async function checkReturn(current) {
+  if (ticket !== current) return;
+  try {
+    const draft = await client.readDraftReturn(current.id);
+    if (ticket !== current) return;
+    if (draft === null) {
+      timer = setTimeout(() => checkReturn(current), 3000);
+      return;
+    }
+    stopReturn();
+    $('chatReply').value = draft;
+    chatStatus('A suggestion arrived. Check the text before using it.');
+  } catch {
+    if (ticket !== current) return;
+    stopReturn();
+    chatStatus('Return expired or unavailable. Paste the reply below.');
+  }
+}
+$('createReturn').addEventListener('click', () => startReturn(false));
+$('shareRelease').addEventListener('click', () => startReturn(true));
+async function startReturn(share) {
+  if (!$('chatPrompt').value.trim()) return chatStatus('Enter a prompt first.');
+  if ($('chatReply').value) return chatStatus('Save and clear the previous reply first.');
+  if (!session || waiting) return;
+  waiting = true;
+  const id = ++requestId;
+  $('legacyOptions').hidden = true;
+  $('shareOptions').hidden = true;
+  $('copyChat').hidden = share;
+  $('manualCopy').hidden = true;
+  $('cancelReturn').hidden = false;
+  $('chatPrompt').readOnly = true;
+  try {
+    const current = share ? await client.shareRelease($('mode').value, $('chatPrompt').value) : await client.createDraftReturn();
+    if (requestId !== id) {
+      void client.cancelDraftReturn(current.id).catch(() => {});
+      return;
+    }
+    ticket = current;
+    chatStatus(share ? 'Open the linked chat and ask it to draft your pending release notes. Confirm the return there. Your suggestion will appear here.' : 'Ready. Copy the prompt with its return code, then send it in your chat.');
+    void checkReturn(current);
+  } catch {
+    if (requestId !== id) return;
+    stopReturn();
+    chatStatus(share ? 'Check the OAuth connection, pending release and 12,000 character limit. You can still paste a reply.' : 'Check pairing and CLC_DRAFT_MCP on your HTTPS companion. You can still paste a reply.');
+  }
+}
+$('cancelReturn').addEventListener('click', () => { stopReturn(); chatStatus('Return cancelled.'); });
+$('chatReply').addEventListener('input', () => { if (waiting) { stopReturn(); chatStatus('Using your pasted draft.'); } });
+$('chatPrompt').addEventListener('input', () => { $('manualCopy').hidden = true; chatStatus(''); });
+$('copyChat').addEventListener('click', async () => {
+  if (!$('chatPrompt').value.trim()) return chatStatus('Enter a prompt first.');
+  if (waiting && !ticket) return chatStatus('Wait for your return code.');
+  const {prompt} = prepareChat($('mode').value, $('chatPrompt').value, ticket);
+  try { await navigator.clipboard.writeText(prompt); chatStatus('Copied. Paste and send in your chat.'); }
+  catch { $('manualCopy').hidden = false; $('manualCopy').value = prompt; $('manualCopy').select(); }
+});
+$('copyReply').addEventListener('click', async () => {
+  if (!$('chatReply').value.trim()) return chatStatus('Paste or receive a reply first.');
+  try { await navigator.clipboard.writeText($('chatReply').value); chatStatus('Draft copied.'); }
+  catch { $('chatReply').select(); chatStatus('Copy the selected text manually.'); }
+});

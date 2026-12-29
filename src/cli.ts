@@ -2,6 +2,7 @@ import { createServer, request } from 'node:http';
 import { mkdir, unlink, chmod, lstat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DraftOAuth, registrations } from './draft-oauth.js';
 import { Pairings } from './pairing.js';
 import { Jobs } from './jobs.js';
 import { Runtime, prepareProfile } from './runtime.js';
@@ -23,6 +24,7 @@ async function owner(action:string,body:unknown={}){
 }
 async function start(){
   const network=networkConfig();
+  const clients = network.draftMcp ? registrations(process.env) : [];
   process.umask(0o077);
   const profile=await prepareProfile(state);
   // Never unlink an active owner socket. A leftover socket requires an explicit owner cleanup.
@@ -31,12 +33,20 @@ async function start(){
   const pairings=new Pairings();const jobs=new Jobs((v,s)=>runtime.generate(v,s));
   const port=Number(process.env.CLC_PORT??43127);
   if(!Number.isInteger(port)||port<1024||port>65535)throw new Failure('invalid_port');
-  const http=createHttp(runtime,pairings,jobs,port,root,network);
+  // Allow OAuth discovery during first-time setup. No client can link until registered.
+  const oauth = network.draftMcp && network.publicOrigin ? new DraftOAuth(network.publicOrigin,clients,grant=>pairings.returns.disconnectGrant(grant)) : undefined;
+  const http=createHttp(runtime,pairings,jobs,port,root,network,oauth);
   const admin=createServer(async(req,res)=>{
     try{
       const b=await jsonBody(req);let value:unknown;
       switch(req.url){
-        case '/pair':value=pairings.issue(b.origin,b.name,b.accountAdmin===true);break;
+        case '/pair':
+          if (b.returnsOnly && !network.draftMcp) throw new Failure('draft_returns_disabled');
+          value=pairings.issue(b.origin,b.name,b.accountAdmin===true,b.returnsOnly===true);break;
+        case '/link':
+        case '/unlink':
+          if (!oauth) throw new Failure('connector_not_configured');
+          value=oauth.owner(req.url==='/link'?'link':'unlink',b.provider);break;
         case '/list':value=pairings.list();break;
         case '/revoke':jobs.revoke(b.id);value={revoked:pairings.revoke(b.id)};break;
         case '/login':value=await runtime.login();break;
@@ -59,11 +69,13 @@ async function start(){
 try{
   if(command==='start')await start();
   else if(command==='pair'){
-    const [origin,name='Browser app']=args.filter(a=>a!=='--account-admin');
-    const r=await owner('pair',{origin,name,accountAdmin:args.includes('--account-admin')});
+    const [origin,name='Browser app']=args.filter(a=>a!=='--account-admin' && a!=='--returns-only');
+    const r=await owner('pair',{origin,name,accountAdmin:args.includes('--account-admin'),returnsOnly:args.includes('--returns-only')});
     console.log(`Origin: ${r.origin}\nSingle-use pairing code (expires in 120 seconds): ${r.code}`);
+  }else if(command==='link'||command==='unlink'){
+    console.log(JSON.stringify(await owner(command,{provider:args[0]}),null,2));
   }else if(command==='pairings')console.log(JSON.stringify(await owner('list'),null,2));
   else if(command==='revoke')console.log(JSON.stringify(await owner('revoke',{id:args[0]})));
   else if(['login','logout','status'].includes(command))console.log(JSON.stringify(await owner(command),null,2));
-  else console.log('Commands: start | pair ORIGIN [NAME] [--account-admin] | pairings | revoke ID | login | logout | status');
+  else console.log('Commands: start | pair ORIGIN [NAME] [--account-admin | --returns-only] | link PROVIDER | unlink PROVIDER | pairings | revoke ID | login | logout | status');
 }catch(e){console.error(e instanceof Failure?e.code:'startup_failed');process.exitCode=1;}

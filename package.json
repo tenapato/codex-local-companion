@@ -17,6 +17,7 @@
     "probe": "node dist/scripts/tool-probe.js"
   },
   "dependencies": {
+    "@node-oauth/oauth2-server": "5.3.1",
     "ajv": "8.20.0"
   },
   "devDependencies": {

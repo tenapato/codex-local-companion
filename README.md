@@ -4,6 +4,10 @@ Codex Local Companion is a personal draft-generation service that binds to loopb
 
 The service is designed for one user's Linux machine, such as a private Daemon Server. The default Compose file uses Linux host networking and a loopback listener. An explicit [Dokploy and Cloudflare Tunnel mode](docs/DOKPLOY.md) serves the demo over HTTPS while retaining origin-bound pairing for every API session. It does not share an account with other users. Read [Security](docs/SECURITY.md) before pairing an origin or using it with a browser app.
 
+## Claude and Gemini
+
+Choose **Claude in chat** or **Gemini in chat** in Build Hub or the demo. On a personal HTTPS deployment, link an eligible chat account with its official OAuth connector. Share reviewed changes, ask for release notes in chat and confirm the return. The draft appears for review without copying text or using a model API key. The connector is off by default. Manual chat remains available. See [setup and eligibility](docs/CHAT.md).
+
 ## Dokploy and Cloudflare Tunnel
 
 Use `./compose.dokploy.yaml` as the Dokploy Compose Path, with repository `tenapato/codex-local-companion`, branch `main`. Set:

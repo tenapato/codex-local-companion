@@ -4,7 +4,7 @@ The service listens on `http://127.0.0.1:43127` by default. Local mode accepts o
 
 Explicit remote mode sets `CLC_PUBLIC_ORIGIN` to a canonical HTTPS origin without a trailing slash. It additionally accepts that exact hostname as Host. Forwarding headers on that Host are ignored for authorization; Origin, pairing, and bearer checks remain mandatory. Set `CLC_BIND=0.0.0.0` only inside the dedicated Dokploy container, whose host port is published on loopback. This bind fails closed without a valid public origin. Static assets at `/`, `/demo`, and their scripts/styles are public in remote mode; the owner socket is never an HTTP route. Cloudflare Access is not required by this implementation.
 
-Except for static demo/client assets and `POST /v1/pair`, API calls require both an exact paired `Origin` header and `Authorization: Bearer <token>`. Pairing is bound to the exact origin. JSON requests must have `Content-Type: application/json`; request bodies are capped at 100,000 bytes. Responses are JSON and marked `no-store`.
+Except for `POST /v1/pair`, browser `/v1` calls require both an exact paired `Origin` header and `Authorization: Bearer <token>`. Pairing is bound to the exact origin. JSON requests must have `Content-Type: application/json`; request bodies are capped at 100,000 bytes. Responses are JSON and marked `no-store`.
 
 ## Pairing
 
@@ -116,3 +116,27 @@ await companion.pair(code);
 ```
 
 Both transports use only the in-memory pairing bearer token; cookies are omitted and redirects are rejected. Remote mode accepts HTTPS hostnames without paths or credentials. Browser cross-origin access remains available only for paired origins. An application must allow the exact HTTPS endpoint in its `connect-src`. Adding Cloudflare Access later requires a separate cookie/token transport design; the current client does not implement Access authentication.
+
+## User-directed chat and optional returns
+
+`prepareChat('claude' | 'gemini', prompt, ticket?)` is a pure browser helper returning a display name, a constant official chat URL and text for the user to copy. See [chat setup and limits](CHAT.md). It does no network or clipboard I/O.
+
+With `CLC_DRAFT_MCP=1` and a public HTTPS origin, paired browsers can use these additional routes on that origin. The owner can issue `pair ORIGIN NAME --returns-only` to authorize only these operations and session revocation. This flag is incompatible with account administration.
+
+| Method and route | Client method | Result |
+| --- | --- | --- |
+| POST `/v1/releases` with `{provider, changes}` | `shareRelease(provider, changes)` | One `{id, expiresAt}` release ticket |
+| POST `/v1/returns` with `{}` | `createDraftReturn()` | One `{id, code, expiresAt}` ticket |
+| POST `/v1/returns/{id}` with `{}` | `readDraftReturn(id)` | Draft string or null from the response’s draft field |
+| DELETE `/v1/returns/{id}` | `cancelDraftReturn(id)` | Deletes the ticket and any suggestion |
+
+Only the issuing browser pairing may read or cancel its tickets. A pairing can hold four tickets within the global cap of 64. The return code is distinct from the browser ticket ID, pairing code and bearer token. Never share the latter three with a chat provider.
+
+Sharing a release requires a `--returns-only` session and a linked `claude` or `gemini` client. Changes are limited to 12,000 UTF-16 units. Use the same read and cancel routes for both ticket types. A provider can hold one pending release at a time. Requests expire after ten minutes or at session expiry, whichever comes first.
+
+`POST /releases/mcp` uses Streamable HTTP with a separate OAuth bearer token. Resource metadata is available at `/.well-known/oauth-protected-resource/releases/mcp`. The authorization server advertises `/oauth/authorize`, `/oauth/token` and `/oauth/revoke` via `/.well-known/oauth-authorization-server`. Use a pre-registered confidential client with S256 PKCE, the exact redirect URI and the `releases` scope. No dynamic registration. See [client setup](CHAT.md).
+
+- `get_pending_release({})` retrieves the approved changes and release ID for the current provider grant only.
+- `return_draft({releaseId, draft})` accepts one nonblank plain text draft of at most 4,000 UTF-16 units for a release previously fetched by that grant. It removes the changes immediately. Only the paired browser can read the suggestion.
+
+The separate public `POST /mcp` endpoint supports stateless Streamable HTTP JSON-RPC discovery and one tool, `return_draft({code, draft})`. It accepts one nonblank draft up to 16,000 UTF-16 units per code. There are no read tools or browser CORS permissions. This endpoint uses the one-time code for writes and does not use the browser bearer token.

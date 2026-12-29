@@ -84,6 +84,6 @@ The origin can be checked from the host without changing DNS:
 curl -i -H 'Host: companion.example.com' http://127.0.0.1:43127/
 ```
 
-An unexpected Host, unpaired Origin, or missing bearer token must be rejected on API routes. Keep the profile volume private. To remove the saved sign-in, use the owner logout command before stopping and explicitly deleting only `codex-local-companion-state`.
+Protected browser API routes reject an unexpected Host, unpaired Origin, or missing bearer token. For optional [Claude and Gemini release drafts](CHAT.md), forward `/.well-known/*`, `/oauth/*` and `/releases/mcp` to the same service with the original Host and Authorization headers. Use one replica. Browser pairings, pending drafts and OAuth grants are in memory and reset on redeploy. Enabling `CLC_DRAFT_MCP` also exposes the write-only `/mcp` endpoint for one-use codes. Never cache these routes or record sensitive request data. Keep the profile volume private. To remove the saved sign-in, use the owner logout command before stopping and explicitly deleting only `codex-local-companion-state`.
 
 References: [Dokploy Compose domains](https://docs.dokploy.com/docs/core/docker-compose/domains), [Dokploy Compose setup](https://docs.dokploy.com/docs/core/docker-compose/example), and [Cloudflare published applications](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/).
