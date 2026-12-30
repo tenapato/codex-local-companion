@@ -71,11 +71,19 @@ export function createHttp(runtime:Runtime,pairings:Pairings,jobs:Jobs,port:numb
         if(req.headers['access-control-request-private-network']==='true')res.setHeader('Access-Control-Allow-Private-Network','true');
         res.writeHead(204);res.end();return;
       }
+      if (remote && pairings.trust && path === '/v1/draft-challenge' && req.method === 'POST') {
+        const body = await jsonBody(req);
+        if (!body || Object.keys(body).length) throw new Failure('invalid_input');
+        send(res, 200, pairings.trust.challenge(origin)); return;
+      }
       if(path==='/v1/pair'&&req.method==='POST'){
         const body=await jsonBody(req);if(!body||Object.keys(body).some(k=>k!=='code'))throw new Failure('invalid_input');
+        if (!remote && typeof body.code === 'string' && body.code.startsWith('draft1.')) throw new Failure('invalid_pairing',401);
         send(res,200,pairings.redeem(origin,body.code));return;
       }
       const session=pairings.authorize(origin,req.headers.authorization);
+      if (session.trustedDraft && (!remote || !/^\/v1\/(status|models|jobs(\/[a-f0-9-]{36})?|session)$/.test(path)))
+        throw new Failure('draft_only',403);
       if (returnsEnabled && oauth && path === '/v1/releases' && req.method === 'POST') {
         if (!session.returnsOnly) throw new Failure('restricted_pairing_required',403);
         const body = await jsonBody(req);
@@ -114,7 +122,7 @@ export function createHttp(runtime:Runtime,pairings:Pairings,jobs:Jobs,port:numb
         else { for(const s of pairings.list())jobs.revoke(s.id);await runtime.logout();send(res,200,{}); }return;
       }
       if(path==='/v1/session'&&req.method==='DELETE'){jobs.revoke(session.id);pairings.revoke(session.id);send(res,200,{});return;}
-      if(path==='/v1/jobs'&&req.method==='POST'){send(res,202,jobs.submit(session.id,input(await jsonBody(req))));return;}
+      if(path==='/v1/jobs'&&req.method==='POST'){const v=input(await jsonBody(req));pairings.authorize(origin,req.headers.authorization);send(res,202,jobs.submit(session.id,v));return;}
       if(match&&req.method==='DELETE'){send(res,200,jobs.cancel(session.id,match[1]));return;}
       throw new Failure('not_found',404);
     }catch(e){send(res,e instanceof Failure?e.status:500,{error:{code:e instanceof Failure?e.code:'internal_error'}});}

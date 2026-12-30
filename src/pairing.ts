@@ -1,9 +1,10 @@
+import type { DraftTrust } from './draft-trust.js';
 import { DraftReturns } from './returns.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Failure } from './errors.js';
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 const secret=()=>randomBytes(24).toString('base64url');
-export type Session={id:string;name:string;origin:string;accountAdmin:boolean;returnsOnly:boolean;expiresAt:number};
+export type Session={id:string;name:string;origin:string;accountAdmin:boolean;returnsOnly:boolean;trustedDraft?:boolean;expiresAt:number};
 export function canonicalOrigin(value: unknown) {
   if(typeof value!=='string'||value.length>300)throw new Failure('invalid_origin',403);
   let u:URL;try{u=new URL(value);}catch{throw new Failure('invalid_origin',403);}
@@ -16,7 +17,7 @@ export class Pairings {
   private sessions=new Map<string,Session>();
   private attempts:number[]=[];
   readonly returns: DraftReturns;
-  constructor(private now=Date.now){this.returns = new DraftReturns(now);}
+  constructor(private now=Date.now, readonly trust?:DraftTrust){this.returns = new DraftReturns(now);}
   issue(origin:string,name:string,accountAdmin=false,returnsOnly=false) {
     if (returnsOnly && accountAdmin) throw new Failure("invalid_scope");
     canonicalOrigin(origin);
@@ -27,11 +28,20 @@ export class Pairings {
     return {code,expiresAt:expires,origin};
   }
   private clean(){for(const[k,v]of this.codes)if(v.expires<=this.now())this.codes.delete(k);for(const[k,v]of this.sessions)if(v.expiresAt<=this.now())this.revoke(v.id);}
-  known(origin:string){this.clean();return [...this.codes.values()].some(x=>x.session.origin===origin)||[...this.sessions.values()].some(x=>x.origin===origin);}
+  known(origin:string){this.clean();return this.trust?.known(origin)||[...this.codes.values()].some(x=>x.session.origin===origin)||[...this.sessions.values()].some(x=>x.origin===origin);}
   redeem(origin:string,code:unknown) {
     this.clean();this.attempts=this.attempts.filter(x=>x>this.now()-60000);
     if(this.attempts.length>=30)throw new Failure('pairing_rate_limited',429);
     this.attempts.push(this.now());
+    if (this.trust && typeof code === 'string' && code.startsWith('draft1.')) {
+      if (this.sessions.size >= 64) throw new Failure('pairing_capacity', 429);
+      this.trust.redeem(origin, code);
+      const token = secret();
+      const session: Session = {id:secret(), name:'Build Hub draft', origin, accountAdmin:false,
+        returnsOnly:false, trustedDraft:true, expiresAt:this.now()+5*60000};
+      this.sessions.set(hash(token), session);
+      return {token, session};
+    }
     if(typeof code!=='string'||code.length>100)throw new Failure('invalid_pairing',401);
     const digest=hash(code), found=this.codes.get(digest);
     if(!found||found.session.origin!==origin)throw new Failure('invalid_pairing',401);
