@@ -1,9 +1,10 @@
+import { DraftTrust } from './draft-trust.js';
 import { createServer, request } from 'node:http';
 import { mkdir, unlink, chmod, lstat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DraftOAuth, registrations } from './draft-oauth.js';
-import { Pairings } from './pairing.js';
+import { Pairings, canonicalOrigin } from './pairing.js';
 import { Jobs } from './jobs.js';
 import { Runtime, prepareProfile } from './runtime.js';
 import { createHttp, jsonBody, send } from './http.js';
@@ -30,7 +31,8 @@ async function start(){
   // Never unlink an active owner socket. A leftover socket requires an explicit owner cleanup.
   try{await lstat(socket);throw new Failure('owner_socket_exists');}catch(e:any){if(e.code!=='ENOENT')throw e;}
   const runtime=new Runtime(profile,process.env.CLC_CODEX_BIN??'codex');await runtime.start();
-  const pairings=new Pairings();const jobs=new Jobs((v,s)=>runtime.generate(v,s));
+  const trust = network.publicOrigin ? new DraftTrust(state, network.publicOrigin) : undefined;
+  const pairings=new Pairings(Date.now, trust);const jobs=new Jobs((v,s)=>runtime.generate(v,s));
   const port=Number(process.env.CLC_PORT??43127);
   if(!Number.isInteger(port)||port<1024||port>65535)throw new Failure('invalid_port');
   // Allow OAuth discovery during first-time setup. No client can link until registered.
@@ -40,6 +42,14 @@ async function start(){
     try{
       const b=await jsonBody(req);let value:unknown;
       switch(req.url){
+        case '/trust':
+          if (!trust) throw new Failure('public_origin_required');
+          value = trust.approve(canonicalOrigin(b.origin), b.publicKey); break;
+        case '/trusted': value = trust?.current() ?? null; break;
+        case '/untrust':
+          trust?.clear();
+          for (const s of pairings.list()) if (s.trustedDraft) { jobs.revoke(s.id); pairings.revoke(s.id); }
+          value = { revoked: true }; break;
         case '/pair':
           if (b.returnsOnly && !network.draftMcp) throw new Failure('draft_returns_disabled');
           value=pairings.issue(b.origin,b.name,b.accountAdmin===true,b.returnsOnly===true);break;
@@ -68,7 +78,9 @@ async function start(){
 }
 try{
   if(command==='start')await start();
-  else if(command==='pair'){
+  else if(command==='trust'||command==='trusted'||command==='untrust'){
+    console.log(JSON.stringify(await owner(command,{origin:args[0], publicKey:args[1]})));
+  }else if(command==='pair'){
     const [origin,name='Browser app']=args.filter(a=>a!=='--account-admin' && a!=='--returns-only');
     const r=await owner('pair',{origin,name,accountAdmin:args.includes('--account-admin'),returnsOnly:args.includes('--returns-only')});
     console.log(`Origin: ${r.origin}\nSingle-use pairing code (expires in 120 seconds): ${r.code}`);
@@ -77,5 +89,5 @@ try{
   }else if(command==='pairings')console.log(JSON.stringify(await owner('list'),null,2));
   else if(command==='revoke')console.log(JSON.stringify(await owner('revoke',{id:args[0]})));
   else if(['login','logout','status'].includes(command))console.log(JSON.stringify(await owner(command),null,2));
-  else console.log('Commands: start | pair ORIGIN [NAME] [--account-admin | --returns-only] | link PROVIDER | unlink PROVIDER | pairings | revoke ID | login | logout | status');
+  else console.log('Commands: start | trust ORIGIN PUBLIC_KEY | trusted | untrust | pair ORIGIN [NAME] [--account-admin | --returns-only] | link PROVIDER | unlink PROVIDER | pairings | revoke ID | login | logout | status');
 }catch(e){console.error(e instanceof Failure?e.code:'startup_failed');process.exitCode=1;}

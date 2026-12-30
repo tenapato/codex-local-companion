@@ -1,3 +1,8 @@
+import { DraftTrust } from '../src/draft-trust.js';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DraftOAuth, registrations } from '../src/draft-oauth.js';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -10,8 +15,8 @@ import { Jobs } from '../src/jobs.js';
 import { input } from '../src/validation.js';
 
 const port=43127, host=`127.0.0.1:${port}`, origin='https://client.example';
-async function setup(publicOrigin?:string, draftMcp=false,oauth?:DraftOAuth) {
-  const pairings=new Pairings(); const code=pairings.issue(origin,'client'); const {token}=pairings.redeem(origin,code.code);
+async function setup(publicOrigin?:string, draftMcp=false,oauth?:DraftOAuth,trust?:DraftTrust) {
+  const pairings=new Pairings(Date.now,trust); const code=pairings.issue(origin,'client'); const {token}=pairings.redeem(origin,code.code);
   const runtime:any={control:{request:async()=>({})},status:async()=>({ok:true})};
   const jobs=new Jobs(async(v)=>({text:v.messages[0].content}));
   const server=createHttp(runtime,pairings,jobs,port,process.cwd(),{publicOrigin,draftMcp},oauth);
@@ -246,4 +251,27 @@ test('Gemini setup displays only a candidate production callback and cannot gran
     assert.equal((await req(path(callback), { method: 'POST', headers: { host, origin: base } })).status, 400);
     assert.equal((await req('/releases/mcp', { method: 'POST', headers: { host } })).status, 401);
   } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('automatic pairing grants only draft endpoints on the public host',async t=>{
+  const state=mkdtempSync(join(tmpdir(),'companion-'));
+  t.after(()=>rmSync(state,{recursive:true,force:true}));
+  const host='codex.example.com', audience='https://'+host;
+  const trust=new DraftTrust(state,audience);
+  const key=generateKeyPairSync('ed25519');
+  trust.approve(origin,key.publicKey.export({format:'jwk'}).x!);
+  const {server,req}=await setup(audience,true,undefined,trust);
+  t.after(()=>{server.closeAllConnections(); server.close();});
+  const headers={host,origin,'content-type':'application/json'};
+  const challenge=await req('/v1/draft-challenge',{method:'POST',headers,body:'{}'});
+  const {nonce}=await challenge.json();
+  const code='draft1.'+nonce+'.'+sign(null,Buffer.from(['companion-draft-v1',origin,audience,nonce].join('\n')),key.privateKey).toString('base64url');
+  const paired=await req('/v1/pair',{method:'POST',headers,body:JSON.stringify({code})});
+  assert.equal(paired.status,200);
+  const auth={...headers,authorization:'Bearer '+(await paired.json()).token};
+  for(const path of ['login','logout','limits','returns','releases'])
+    assert.equal((await req('/v1/'+path,{method:'POST',headers:auth,body:'{}'})).status,403);
+  assert.equal((await req('/v1/status',{method:'POST',headers:auth,body:'{}'})).status,200);
+  assert.equal((await req('/v1/session',{method:'DELETE',headers:auth})).status,200);
+  assert.equal((await req('/v1/status',{method:'POST',headers:auth,body:'{}'})).status,401);
 });

@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Pairings } from '../src/pairing.js';
+import { DraftTrust } from '../src/draft-trust.js';
+
+test('remember one exact owner across restarts, never a session or a challenge', t => {
+  const state = mkdtempSync(join(tmpdir(), 'companion-'));
+  t.after(() => rmSync(state, {recursive: true, force: true}));
+  const origin = 'https://builder.example', host = 'https://codex.example';
+  let now = Date.now();
+  const {publicKey, privateKey} = generateKeyPairSync('ed25519');
+  const key = publicKey.export({format:'jwk'}).x!;
+  const first = new DraftTrust(state, host);
+  assert.throws(() => first.approve(origin, 'invalid'));
+  first.approve(origin, key);
+  assert.throws(() => first.approve(origin, key));
+  const trust = new DraftTrust(state, host, () => now);
+  const p = new Pairings(() => now, trust);
+  assert.ok(p.known(origin));
+  assert.ok(!p.known('https://guest.example'));
+  assert.ok(!new DraftTrust(state,'https://different.example').known(origin));
+  const code = (nonce:string, audience=host) => 'draft1.'+nonce+'.'+sign(null,
+    Buffer.from(['companion-draft-v1',origin,audience,nonce].join('\n')), privateKey).toString('base64url');
+  assert.throws(() => p.redeem(origin,code(first.challenge(origin).nonce)));
+  const {nonce} = trust.challenge(origin);
+  assert.throws(() => p.redeem(origin,code(nonce,origin)));
+  assert.throws(() => p.redeem(host,code(nonce)));
+  const session = p.redeem(origin,code(nonce));
+  assert.equal(session.session.accountAdmin,false);
+  assert.equal(session.session.trustedDraft,true);
+  assert.throws(() => p.redeem(origin,code(nonce)));
+  const late = trust.challenge(origin);
+  now += 60001;
+  assert.throws(() => p.redeem(origin,code(late.nonce)));
+  now += 240000;
+  assert.throws(() => p.authorize(origin,'Bearer '+session.token));
+  const pending = trust.challenge(origin);
+  trust.clear();
+  assert.throws(() => p.redeem(origin,code(pending.nonce)));
+  assert.ok(!new DraftTrust(state,host).known(origin));
+});
