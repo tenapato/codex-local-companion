@@ -93,3 +93,19 @@ test('a release is private to a grant, expires, and cannot use a public return c
   assert.equal(r.finish('grant', t.id, 'late'), false);
   assert.throws(() => r.read(session.id, t.id), /return_not_found/);
 });
+
+test('listing format is explicit and scoped to the approved chat grant', () => {
+  const p = new Pairings();
+  const origin = 'https://build.example.com';
+  const { session } = p.redeem(origin, p.issue(origin, 'test', false, true).code);
+  const r = p.returns;
+  assert.throws(() => r.share(session, 'grant', 'changes', 'unknown'), /invalid_input/);
+  const ticket = r.share(session, 'grant', 'changes', 'listing');
+  assert.equal(r.pending('other'), null);
+  assert.equal(r.finish('grant', ticket.id, 'premature'), false);
+  assert.deepEqual(r.pending('grant'), { releaseId: ticket.id, changes: 'changes', format: 'listing' });
+  assert.equal(r.finish('grant', ticket.id, 'a'.repeat(16001)), false);
+  const draft = JSON.stringify({ description: 'A'.repeat(3000), keywords: 'search', whatsNew: 'B'.repeat(2000) });
+  assert.equal(r.finish('grant', ticket.id, draft), true);
+  assert.equal(r.read(session.id, ticket.id).draft, draft);
+});

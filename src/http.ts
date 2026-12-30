@@ -79,9 +79,9 @@ export function createHttp(runtime:Runtime,pairings:Pairings,jobs:Jobs,port:numb
       if (returnsEnabled && oauth && path === '/v1/releases' && req.method === 'POST') {
         if (!session.returnsOnly) throw new Failure('restricted_pairing_required',403);
         const body = await jsonBody(req);
-        if (!body || Object.keys(body).some(k=>k!=='provider' && k!=='changes')) throw new Failure('invalid_input');
+        if (!body || Object.keys(body).some(k=>k!=='provider' && k!=='changes' && k!=='format')) throw new Failure('invalid_input');
         const owner = pairings.authorize(origin,req.headers.authorization);
-        send(res,201,pairings.returns.share(owner,oauth.connected(body.provider),body.changes)); return;
+        send(res,201,pairings.returns.share(owner,oauth.connected(body.provider),body.changes,body.format)); return;
       }
       if (returnsEnabled && path === '/v1/returns' && req.method === 'POST') {
         const body = await jsonBody(req);

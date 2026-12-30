@@ -142,11 +142,11 @@ export class CompanionClient {
   }
 
   // Only call after the owner reviews the exact changes and selects a provider.
-  async shareRelease(provider: ChatProvider, changes: string): Promise<ReleaseTicket> {
+  async shareRelease(provider: ChatProvider, changes: string, listing = false): Promise<ReleaseTicket> {
     if (!this.token || !this.baseUrl.startsWith('https:')) throw new CompanionError('remote_pairing_required');
     if ((provider !== 'claude' && provider !== 'gemini') || !changes.trim() || changes.length > 12000)
       throw new CompanionError('invalid_input');
-    const ticket = await this.request<ReleaseTicket>('/v1/releases', 'POST', { provider, changes });
+    const ticket = await this.request<ReleaseTicket>('/v1/releases', 'POST', { provider, changes, ...(listing && { format: 'listing' }) });
     if (!/^[a-f0-9-]{36}$/.test(ticket?.id) || !Number.isFinite(ticket?.expiresAt))
       throw new CompanionError('invalid_return');
     return ticket;
