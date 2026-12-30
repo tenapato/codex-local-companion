@@ -69,7 +69,7 @@ export class DraftReturns {
       !slot.release.fetched ||
       typeof draft !== 'string' ||
       !draft.trim() ||
-      draft.length > 4000 ||
+      draft.length > (slot.release.listing ? 16000 : 4000) ||
       draft.includes('\0')
     )
       return false;
@@ -154,14 +154,14 @@ const releaseTools = [
   {
     name: 'return_draft',
     description:
-      'Return the requested draft (a JSON string for listing format, plain text otherwise) for the releaseId from get_pending_release. Ask the user to confirm first. This never publishes or submits a release.',
+      'Return the requested draft (a JSON string for listing format, plain text up to 4000 characters otherwise) for the releaseId from get_pending_release. Ask the user to confirm first. This never publishes or submits a release.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['releaseId', 'draft'],
       properties: {
         releaseId: { type: 'string' },
-        draft: { type: 'string', minLength: 1, maxLength: 4000 },
+        draft: { type: 'string', minLength: 1, maxLength: 16000 },
       },
     },
     annotations: tool.annotations,

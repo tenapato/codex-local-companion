@@ -104,7 +104,8 @@ test('listing format is explicit and scoped to the approved chat grant', () => {
   assert.equal(r.pending('other'), null);
   assert.equal(r.finish('grant', ticket.id, 'premature'), false);
   assert.deepEqual(r.pending('grant'), { releaseId: ticket.id, changes: 'changes', format: 'listing' });
-  const draft = JSON.stringify({ description: 'App', keywords: 'search', whatsNew: 'Faster' });
+  assert.equal(r.finish('grant', ticket.id, 'a'.repeat(16001)), false);
+  const draft = JSON.stringify({ description: 'A'.repeat(3000), keywords: 'search', whatsNew: 'B'.repeat(2000) });
   assert.equal(r.finish('grant', ticket.id, draft), true);
   assert.equal(r.read(session.id, ticket.id).draft, draft);
 });
